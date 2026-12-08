@@ -161,8 +161,12 @@ public class ParkingBoardController {
      * Fix: Wrap applySpotUpdate(updatedSpot) and the status message inside Platform.runLater(() -> { ... }).
      */
     private void wirePushListener() {
-        // --- VULNERABLE CROSS-THREAD UI UPDATE (Fix in TODO 3!) ---
-        service.onSpotUpdated(updatedSpot -> applySpotUpdate(updatedSpot));
+        // OCSF-ClientReader thread -> hand off to the JavaFX Application Thread
+        service.onSpotUpdated(updatedSpot -> Platform.runLater(() -> {
+            applySpotUpdate(updatedSpot);   // ObservableList + Labels + Buttons, now on FX thread
+            showInfo("[LIVE PUSH] Spot " + updatedSpot.spotId() + " -> " + updatedSpot.status()
+                    + " (v" + updatedSpot.version() + ")");
+        }));
     }
 
     @FXML
@@ -205,8 +209,30 @@ public class ParkingBoardController {
      *      });
      */
     void loadZoneAsync(String zoneName, boolean preserveStatus) {
-        // TODO 2: Replace stub with non-blocking service.subscribeZoneAsync(zoneName) + Platform.runLater(...)
-        showError("TODO 2: loadZoneAsync is not implemented yet");
+        if (service == null || !connected) {
+            showError("Not connected to server");
+            return;
+        }
+        setBusy(true);
+        if (!preserveStatus) {
+            showInfo("Subscribing to " + zoneName + "...");
+        }
+        service.subscribeZoneAsync(zoneName)
+                .thenAccept(spots -> Platform.runLater(() -> {
+                    spotItems.setAll(spots);
+                    updateSummaryCounters();
+                    if (!preserveStatus) {
+                        showInfo("Subscribed to " + zoneName + " (" + spots.size() + " spots loaded)");
+                    }
+                    setBusy(false);
+                }))
+                .exceptionally(ex -> {
+                    Platform.runLater(() -> {
+                        showError("Failed to subscribe: " + unwrapMessage(ex));
+                        setBusy(false);
+                    });
+                    return null;
+                });
     }
 
     @FXML
@@ -234,8 +260,34 @@ public class ParkingBoardController {
      * 4. Chain .exceptionally(...) to display errors safely on Platform.runLater and call setBusy(false).
      */
     void handleReserveSelected() {
-        // TODO 4a: Replace stub with non-blocking reserveSpotAsync + OK/CONFLICT/Error handling
-        showError("TODO 4a: handleReserveSelected is not implemented yet");
+        ParkingSpotDTO selected = spotsTable.getSelectionModel().getSelectedItem();
+        String studentId = studentIdField.getText().trim();
+        if (service == null || !connected) { showError("Not connected to server"); return; }
+        if (selected == null) { showError("Select a spot first"); return; }
+        if (studentId.isEmpty()) { showError("Enter a student ID"); return; }
+
+        setBusy(true);
+        service.reserveSpotAsync(selected.spotId(), studentId, selected.version())
+                .thenAccept(resp -> Platform.runLater(() -> {
+                    setBusy(false);
+                    if (resp.isOk()) {
+                        ParkingSpotDTO updated = resp.payloadAs(ParkingSpotDTO.class);
+                        applySpotUpdate(updated);
+                        showInfo("Reserved " + updated.spotId() + " (v" + updated.version() + ")");
+                    } else if (resp.getStatus() == ResponseStatus.CONFLICT) {
+                        showConflict("CONFLICT: " + resp.getErrorMessage() + " - refreshing zone...");
+                        refreshZoneQuietly(zoneComboBox.getValue());
+                    } else {
+                        showError("Reserve failed [" + resp.getStatus() + "]: " + resp.getErrorMessage());
+                    }
+                }))
+                .exceptionally(ex -> {
+                    Platform.runLater(() -> {
+                        showError("Reserve failed: " + unwrapMessage(ex));
+                        setBusy(false);
+                    });
+                    return null;
+                });
     }
 
     @FXML
@@ -260,8 +312,40 @@ public class ParkingBoardController {
      * 4. Chain .exceptionally(...) to display errors safely on Platform.runLater and call setBusy(false).
      */
     void handleReleaseSelected() {
-        // TODO 4a: Replace stub with non-blocking releaseSpotAsync + OK/NOT_FOUND/Error handling
-        showError("TODO 4a: handleReleaseSelected is not implemented yet");
+        ParkingSpotDTO selected = spotsTable.getSelectionModel().getSelectedItem();
+        String studentId = studentIdField.getText().trim();
+        if (service == null || !connected) {
+            showError("Not connected to server");
+            return;
+        }
+        if (selected == null) {
+            showError("Select a spot first");
+            return;
+        }
+        if (studentId.isEmpty()) {
+            showError("Enter a student ID");
+            return;
+        }
+
+        setBusy(true);
+        service.releaseSpotAsync(selected.spotId(), studentId)
+                .thenAccept(resp -> Platform.runLater(() -> {
+                    setBusy(false);
+                    if (resp.isOk()) {
+                        ParkingSpotDTO updated = resp.payloadAs(ParkingSpotDTO.class);
+                        applySpotUpdate(updated);
+                        showInfo("Released " + updated.spotId() + " (v" + updated.version() + ")");
+                    } else {
+                        showError("Release failed [" + resp.getStatus() + "]: " + resp.getErrorMessage());
+                    }
+                }))
+                .exceptionally(ex -> {
+                    Platform.runLater(() -> {
+                        showError("Release failed: " + unwrapMessage(ex));
+                        setBusy(false);
+                    });
+                    return null;
+                });
     }
 
     @FXML
@@ -281,7 +365,9 @@ public class ParkingBoardController {
      *       immediately from all zone groups in ClientSessionManager.
      */
     public void onWindowClose() {
-        // TODO 4b: Disconnect cleanly via service.disconnect()
+        if (service != null) {
+            service.disconnect();
+        }
     }
 
     // -------------------------------------------------------------------------

@@ -26,7 +26,7 @@
 * **AI Workflows:** Used AI for JavaFX thread-safety review (`TODO 3`) and to generate the server-crash UI resilience test (`test05`).
 
 ## Verification Checklist
-- [ ] `OcsfPlusFrameworkTest` (1/1) - PASSED
-- [ ] `ParkingServerIntegrationTest` (5/5) - PASSED
-- [ ] `ParkingClientServiceTest` (2/2) - PASSED
-- [ ] `ParkingBoardControllerTest` (5/5, including AI-generated `test05`) - PASSED
+- [x] `OcsfPlusFrameworkTest` (1/1) - PASSED
+- [x] `ParkingServerIntegrationTest` (5/5) - PASSED
+- [x] `ParkingClientServiceTest` (2/2) - PASSED
+- [x] `ParkingBoardControllerTest` (5/5, including AI-generated `test05`) - PASSED
